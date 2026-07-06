@@ -1,2 +1,4 @@
 .env
 catalog.json
+__pycache__/
+*.pyc
