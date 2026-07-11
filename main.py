@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
 from typing import Optional
+from fastapi.responses import HTMLResponse
 import json
 import os
 import re
@@ -143,16 +144,118 @@ def validate_recommendations(recs: list) -> list[Recommendation]:
 def health():
     return {"status": "ok"}
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 def root():
-    return {
-        "message": "SHL Assessment Recommender Agent",
-        "status": "running",
-        "endpoints": {
-            "health": "GET /health",
-            "chat": "POST /chat"
+    return """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SHL Assessment Recommender</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .container { width: 100%; max-width: 700px; height: 90vh; background: white; border-radius: 16px; box-shadow: 0 4px 24px rgba(0,0,0,0.1); display: flex; flex-direction: column; overflow: hidden; }
+        .header { background: #1a1a2e; color: white; padding: 20px 24px; }
+        .header h1 { font-size: 18px; font-weight: 600; }
+        .header p { font-size: 13px; opacity: 0.7; margin-top: 4px; }
+        .messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+        .message { max-width: 80%; padding: 12px 16px; border-radius: 12px; font-size: 14px; line-height: 1.5; }
+        .user { background: #1a1a2e; color: white; align-self: flex-end; border-radius: 12px 12px 2px 12px; }
+        .agent { background: #f0f2f5; color: #1a1a2e; align-self: flex-start; border-radius: 12px 12px 12px 2px; }
+        .recommendations { margin-top: 10px; border-top: 1px solid #ddd; padding-top: 10px; }
+        .rec-item { margin: 6px 0; }
+        .rec-item a { color: #1a1a2e; font-weight: 600; text-decoration: none; font-size: 13px; }
+        .rec-item a:hover { text-decoration: underline; }
+        .rec-type { font-size: 11px; color: #888; margin-left: 4px; }
+        .input-area { padding: 16px; border-top: 1px solid #eee; display: flex; gap: 10px; }
+        .input-area input { flex: 1; padding: 12px 16px; border: 1px solid #ddd; border-radius: 24px; font-size: 14px; outline: none; }
+        .input-area input:focus { border-color: #1a1a2e; }
+        .input-area button { background: #1a1a2e; color: white; border: none; padding: 12px 20px; border-radius: 24px; cursor: pointer; font-size: 14px; }
+        .input-area button:hover { background: #2d3561; }
+        .input-area button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .typing { font-size: 13px; color: #888; padding: 4px 16px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>SHL Assessment Recommender</h1>
+            <p>Tell me about the role you're hiring for and I'll recommend the right assessments.</p>
+        </div>
+        <div class="messages" id="messages">
+            <div class="message agent">Hi! I'm here to help you find the right SHL assessments. Tell me about the role you're hiring for.</div>
+        </div>
+        <div class="typing" id="typing"></div>
+        <div class="input-area">
+            <input type="text" id="userInput" placeholder="e.g. I need to hire a Java developer..." onkeypress="handleKey(event)" />
+            <button onclick="sendMessage()" id="sendBtn">Send</button>
+        </div>
+    </div>
+
+    <script>
+        let history = [];
+
+        function handleKey(e) {
+            if (e.key === 'Enter') sendMessage();
         }
-    }
+
+        function addMessage(role, text, recommendations) {
+            const messages = document.getElementById('messages');
+            const div = document.createElement('div');
+            div.className = 'message ' + role;
+            div.innerHTML = text.replace(/\\n/g, '<br>');
+
+            if (recommendations && recommendations.length > 0) {
+                const recsDiv = document.createElement('div');
+                recsDiv.className = 'recommendations';
+                recsDiv.innerHTML = '<strong>Recommended Assessments:</strong>';
+                recommendations.forEach((rec, i) => {
+                    recsDiv.innerHTML += `<div class="rec-item">${i+1}. <a href="${rec.url}" target="_blank">${rec.name}</a><span class="rec-type">${rec.test_type}</span></div>`;
+                });
+                div.appendChild(recsDiv);
+            }
+
+            messages.appendChild(div);
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('userInput');
+            const btn = document.getElementById('sendBtn');
+            const typing = document.getElementById('typing');
+            const text = input.value.trim();
+            if (!text) return;
+
+            addMessage('user', text);
+            history.push({ role: 'user', content: text });
+            input.value = '';
+            btn.disabled = true;
+            typing.textContent = 'Agent is thinking...';
+
+            try {
+                const res = await fetch('/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ messages: history })
+                });
+                const data = await res.json();
+                typing.textContent = '';
+                addMessage('agent', data.reply, data.recommendations);
+                history.push({ role: 'assistant', content: data.reply });
+            } catch (e) {
+                typing.textContent = '';
+                addMessage('agent', 'Something went wrong. Please try again.');
+            }
+
+            btn.disabled = false;
+            input.focus();
+        }
+    </script>
+</body>
+</html>
+"""
 
 @app.get("/chat")
 def chat_get():
