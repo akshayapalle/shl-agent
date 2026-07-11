@@ -143,6 +143,28 @@ def validate_recommendations(recs: list) -> list[Recommendation]:
 def health():
     return {"status": "ok"}
 
+@app.get("/")
+def root():
+    return {
+        "message": "SHL Assessment Recommender Agent",
+        "status": "running",
+        "endpoints": {
+            "health": "GET /health",
+            "chat": "POST /chat"
+        }
+    }
+
+@app.get("/chat")
+def chat_get():
+    return {
+        "message": "This endpoint accepts POST requests only.",
+        "example": {
+            "messages": [
+                {"role": "user", "content": "I need to hire a Java developer"}
+            ]
+        }
+    }
+
 
 @app.post("/chat")
 def chat(request: ChatRequest):
